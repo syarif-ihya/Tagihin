@@ -1,48 +1,89 @@
 package com.shirinxn.tagihin
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.safeContentPadding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
-import org.jetbrains.compose.resources.painterResource
+import com.shirinxn.tagihin.model.Contact
+import com.shirinxn.tagihin.model.Debt
+import com.shirinxn.tagihin.model.DummyData
+import com.shirinxn.tagihin.ui.TagihinTheme
+import com.shirinxn.tagihin.ui.screens.AddDebtScreen
+import com.shirinxn.tagihin.ui.screens.ContactPickerScreen
+import com.shirinxn.tagihin.ui.screens.DashboardScreen
+import com.shirinxn.tagihin.ui.screens.DebtDetailScreen
 
-import tagihin.shared.generated.resources.Res
-import tagihin.shared.generated.resources.compose_multiplatform
+// ---- Sealed class untuk navigasi tanpa dependency tambahan ----
+private sealed class TagihinScreen {
+    data object Dashboard : TagihinScreen()
+    data object PilihKontak : TagihinScreen()
+    data class TambahUtang(val contact: Contact) : TagihinScreen()
+    data class DetailUtang(val debt: Debt) : TagihinScreen()
+}
 
 @Composable
 @Preview
 fun App() {
-    MaterialTheme {
-        var showContent by remember { mutableStateOf(false) }
-        Column(
-            modifier = Modifier
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .safeContentPadding()
-                .fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
+    // isDarkTheme = null artinya ikut setting sistem (default).
+    // Set manual ke true/false kalau mau toggle dark/light dari dalam app
+    // (misal lewat tombol di layar Profil/Settings).
+    var isDarkTheme by remember { mutableStateOf<Boolean?>(null) }
+
+    TagihinTheme(darkTheme = isDarkTheme ?: androidx.compose.foundation.isSystemInDarkTheme()) {
+        var currentScreen by remember { mutableStateOf<TagihinScreen>(TagihinScreen.Dashboard) }
+        var debts by remember { mutableStateOf(DummyData.debts) }
+
+        // Surface (bukan Box+background) penting: ini otomatis mengatur
+        // LocalContentColor jadi kontras dengan background (terang/gelap),
+        // jadi semua Text()/Icon() tanpa warna eksplisit otomatis kebaca.
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
         ) {
-            Button(onClick = { showContent = !showContent }) {
-                Text("Click me!")
-            }
-            AnimatedVisibility(showContent) {
-                val greeting = remember { Greeting().greet() }
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Image(painterResource(Res.drawable.compose_multiplatform), null)
-                    Text("Compose: $greeting")
-                }
+            when (val screen = currentScreen) {
+                is TagihinScreen.Dashboard -> DashboardScreen(
+                    debts = debts,
+                    onAddDebt = { currentScreen = TagihinScreen.PilihKontak },
+                    onDebtClick = { debt -> currentScreen = TagihinScreen.DetailUtang(debt) },
+                    onSeeAll = { /* TODO: layar daftar utang lengkap */ }
+                )
+
+                is TagihinScreen.PilihKontak -> ContactPickerScreen(
+                    onBack = { currentScreen = TagihinScreen.Dashboard },
+                    onAddNewContact = { /* TODO: form kontak baru */ },
+                    onContactSelected = { contact ->
+                        currentScreen = TagihinScreen.TambahUtang(contact)
+                    }
+                )
+
+                is TagihinScreen.TambahUtang -> AddDebtScreen(
+                    selectedContact = screen.contact,
+                    onBack = { currentScreen = TagihinScreen.PilihKontak },
+                    onChangeContact = { currentScreen = TagihinScreen.PilihKontak },
+                    onSave = { amount, note, dueDate ->
+                        val newDebt = Debt(
+                            id = "d${debts.size + 1}",
+                            contact = screen.contact,
+                            amount = amount,
+                            note = note.ifBlank { "Tanpa catatan" },
+                            createdDate = "Hari ini",
+                            dueDate = dueDate.ifBlank { "Belum ditentukan" }
+                        )
+                        debts = listOf(newDebt) + debts
+                        currentScreen = TagihinScreen.Dashboard
+                    }
+                )
+
+                is TagihinScreen.DetailUtang -> DebtDetailScreen(
+                    debt = screen.debt,
+                    onBack = { currentScreen = TagihinScreen.Dashboard },
+                    onSendReminder = { _, _ ->
+                        // TODO: integrasi WhatsApp Business API / Email otomatis
+                        currentScreen = TagihinScreen.Dashboard
+                    }
+                )
             }
         }
     }
